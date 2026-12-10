@@ -1,0 +1,51 @@
+#!/bin/bash
+
+# Stop the script if a command fails
+set -Eeuo pipefail
+
+# Log User Data execution
+exec > >(tee -a /var/log/cloudops-user-data.log | logger -t cloudops-user-data -s 2>/dev/console) 2>&1
+
+# Update Ubuntu package information
+apt-get update -y
+
+# Install Nginx, Git and rsync
+DEBIAN_FRONTEND=noninteractive apt-get install -y nginx git rsync
+
+# Create the website deployment directory
+mkdir -p /opt/cloudops
+
+# Download the website source files from GitHub
+git clone --depth 1 \
+  https://github.com/TekNeed-01/cloudops-portal.git \
+  /opt/cloudops
+
+# Copy the application files into Nginx's default document root
+# Exclude the hidden Git metadata directory
+rsync -a --exclude='.git/' /opt/cloudops/ /var/www/html/
+
+# Configure Nginx to serve the default document root
+cat > /etc/nginx/sites-available/default <<'EOF'
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+
+    root /var/www/html;
+    index index.html;
+
+    server_name _;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}
+EOF
+
+# Validate the Nginx configuration
+nginx -t
+
+# Enable and start Nginx
+systemctl enable nginx
+systemctl restart nginx
+
+echo "CloudOps website deployment completed successfully."
